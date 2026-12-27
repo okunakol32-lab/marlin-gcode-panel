@@ -1,0 +1,522 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0f1216">
+<title>Marlin G-code &amp; Kalibrasyon Paneli</title>
+<link rel="manifest" href="manifest.json">
+<style>
+:root{--bg:#0f1216;--card:#171c23;--line:#2a323d;--tx:#e6e9ee;--mut:#8b96a5;--ac:#3fb6ff;--ok:#45c37b;--warn:#f0a83a;--bad:#ff6464;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.45 system-ui,"Segoe UI",Roboto,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 14px;border-bottom:1px solid var(--line)}
+h1{font-size:16px;margin:0 auto 0 0}
+h2{font-size:15px;margin:0 0 10px}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);display:flex;overflow-x:auto;border-bottom:1px solid var(--line)}
+nav button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;white-space:nowrap;color:var(--mut);padding:11px 14px}
+nav button.on{color:var(--ac);border-bottom-color:var(--ac)}
+main{max-width:1100px;margin:0 auto;padding:12px}
+.tab{display:none}.tab.on{display:block}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));align-items:start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;min-width:0;margin-bottom:12px}
+.grid>.card{margin:0}
+button,input,select,textarea{font:inherit;color:inherit;background:#10141a;border:1px solid var(--line);border-radius:6px;padding:8px 10px;max-width:100%}
+button{cursor:pointer}button:hover{border-color:var(--ac)}
+input,select,textarea{width:100%}
+input[type=checkbox],input[type=radio]{width:auto}
+textarea{min-height:150px;font-family:ui-monospace,Consolas,monospace;font-size:13px;resize:vertical}
+label{display:block;color:var(--mut);font-size:12px;margin-bottom:8px}
+label input,label select,label textarea{margin-top:3px;color:var(--tx)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.row>label{flex:1 1 110px;margin:0}
+code{font-family:ui-monospace,Consolas,monospace;color:var(--ac)}
+.cmd{display:flex;gap:8px;align-items:center;background:#10141a;border:1px solid var(--line);border-radius:6px;padding:4px 4px 4px 10px;margin-bottom:6px}
+.cmd code{flex:1;overflow-wrap:anywhere}
+.mut{color:var(--mut);font-size:12px}
+.note{border-left:3px solid var(--warn);padding:4px 10px;margin:8px 0;font-size:13px}
+.note.bad{border-color:var(--bad)}.note.ok{border-color:var(--ok)}
+ol{padding-left:20px;margin:6px 0}ol li{margin-bottom:8px}
+.sym{display:block;width:100%;text-align:left;margin-bottom:6px}.sym.on{border-color:var(--ac)}
+.badge{display:inline-block;font-size:11px;border-radius:10px;padding:1px 8px;border:1px solid;white-space:nowrap}
+.b-oku{color:var(--ok)}.b-kalici{color:var(--warn)}.b-isi{color:#ff8a4c}.b-kritik{color:var(--bad)}.b-hareket{color:var(--ac)}.b-gecici{color:var(--mut)}
+.g{display:grid;grid-template-columns:110px 1fr 140px auto;gap:10px;align-items:center;padding:5px 0;border-bottom:1px solid var(--line)}
+.filters button.on{border-color:var(--ac);color:var(--ac)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;white-space:nowrap}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ok);color:#06210f;font-weight:600;padding:8px 18px;border-radius:20px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:10}
+#toast.on{opacity:1}
+@media(max-width:640px){.g{grid-template-columns:1fr auto;gap:4px 8px}.g code{grid-column:1}.g button{grid-column:2;grid-row:1/span 3}.g span{grid-column:1}.g .badge{justify-self:start}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Marlin G-code &amp; Kalibrasyon Paneli</h1>
+  <button id="exp">JSON Yedek İndir</button>
+  <button id="imp">JSON Yükle</button>
+  <input type="file" id="file" accept=".json,application/json" hidden>
+</header>
+<nav id="nav"></nav>
+<main>
+
+<section class="tab" id="t0"><div class="grid">
+  <div class="card">
+    <h2>E-step Kalibrasyonu</h2>
+    <div class="row">
+      <label style="flex:1 1 100%">Ölçüm modu
+        <select id="eMode">
+          <option value="out">Doğrudan Çıkan Mesafe (Rekor Sökülü, 100 mm)</option>
+          <option value="rem">Kalan Mesafeye Göre (120 mm işaretinden)</option>
+        </select></label>
+    </div>
+    <div class="row">
+      <label>Mevcut M92 E<input id="eCur" type="number" step="0.01" inputmode="decimal"></label>
+      <label>Gönderilen (mm)<input id="eSent" type="number" step="0.1" inputmode="decimal"></label>
+      <label><span id="eLbl">Kumpasla Ölçülen (mm)</span><input id="eMeas" type="number" step="0.01" inputmode="decimal"></label>
+    </div>
+    <div id="eOut"></div>
+    <h2 style="margin-top:14px">Sıralı İşlem Checklist</h2>
+    <div class="note">Önce nozulu filament sıcaklığına ısıt; soğukken Marlin ekstrüzyonu engeller.</div>
+    <ol id="eList"></ol>
+  </div>
+
+  <div class="card">
+    <h2>İlk Katman Z-Offset Karar Yardımcısı</h2>
+    <div class="note"><code>G29 S4</code> ekleme yapmaz, değeri <b>üzerine yazar</b>. Bu yüzden panel: yeni değer = mevcut offset + düzeltme. Mevcut değeri M503 çıktısındaki <code>G29 S4 Z…</code> satırından al.</div>
+    <label>Yazıcıdaki mevcut offset (mm)<input id="zCur" type="number" step="0.01"></label>
+    <div id="zSym"></div>
+    <div class="row"><label>Özel Z-offset değeri gir (yeni TOPLAM değer, mm)<input id="zCustom" type="number" step="0.01"></label><button id="zBtn">Üret</button></div>
+    <div id="zOut"></div>
+    <div class="mut">Eksi = nozul tablaya yaklaşır, artı = uzaklaşır. Etkili olması için mesh kayıtlı ve <code>M420 S1</code> açık olmalı.</div>
+  </div>
+
+  <div class="card">
+    <h2>PID Kalibrasyon Üretici</h2>
+    <div class="row">
+      <label>Isıtıcı<select id="pHeat"><option value="0">Hotend (E0)</option><option value="-1">Tabla (E-1)</option></select></label>
+      <label>Hedef °C<input id="pTemp" type="number"></label>
+      <label>Döngü<input id="pCyc" type="number" min="3"></label>
+    </div>
+    <div id="pOut"></div>
+  </div>
+
+  <div class="card"><h2>Hızlı Komut Kasası</h2><div id="vault"></div></div>
+</div></section>
+
+<section class="tab" id="t1"><div class="card">
+  <input id="q" type="search" placeholder="Ara: M92, G29, kaydet, fan, tabla, soğut…" autocomplete="off">
+  <div class="row filters" id="filters" style="margin-top:8px"></div>
+  <div class="mut" id="count"></div>
+  <div id="list"></div>
+  <p class="mut">* işaretli komutlar ilgili özellik firmware'de açık değilse çalışmaz ("Unknown command" veya tepkisiz).</p>
+</div></section>
+
+<section class="tab" id="t2">
+  <div class="card">
+    <h2>M503 Yedeği Kaydet</h2>
+    <div class="row"><label>Tarih<input id="mDate" type="date"></label><label style="flex-basis:220px">Etiket<input id="mTag" placeholder="ör. Hi hotend sonrası"></label></div>
+    <label>Ham M503 çıktısı<textarea id="mRaw" placeholder="Pronterface'te M503 gönder, çıktıyı buraya yapıştır"></textarea></label>
+    <button id="mSave">Yedeği Kaydet</button>
+  </div>
+  <div class="card">
+    <h2>Eski / Yeni Kıyaslama</h2>
+    <div class="row"><label style="flex-basis:220px">Eski yedek<select id="cOld"></select></label><label style="flex-basis:220px">Yeni yedek (kontrol edilen)<select id="cNew"></select></label></div>
+    <div id="checks"></div>
+    <div class="scroll"><table id="cmp"></table></div>
+  </div>
+  <div class="card"><h2>Kayıtlı Yedekler</h2><div id="mList"></div></div>
+</section>
+
+<section class="tab" id="t3">
+  <div class="grid" id="tpl"></div>
+  <div class="card" style="margin-top:12px">
+    <h2>Özel Makrolar</h2>
+    <label>Makro adı<input id="kName" placeholder="ör. Köşe Kontrol"></label>
+    <label>G-code<textarea id="kCode"></textarea></label>
+    <button id="kAdd">Makro Ekle</button>
+  </div>
+  <div id="macros"></div>
+</section>
+
+<section class="tab" id="t4">
+  <div class="card">
+    <h2>Yeni Donanım / Kalibrasyon Notu</h2>
+    <div class="row"><label>Tarih<input id="nDate" type="date"></label><label style="flex-basis:260px">Başlık<input id="nTitle" placeholder="ör. Hero Me Gen 7 / Creality Hi geçişi"></label></div>
+    <label>Yapılan değişiklik<textarea id="nText"></textarea></label>
+    <div class="mut">Tekrarlanması Gereken G-code Kalibrasyonları</div>
+    <div class="row" id="nCal"></div>
+    <button id="nAdd">Kaydı Ekle</button>
+  </div>
+  <div id="notes"></div>
+</section>
+</main>
+<div id="toast" role="status">Kopyalandı!</div>
+
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10)};
+const KEY='marlinPanel.v1';
+
+const DEF_START=`; Two Trees Bluer - Orca Slicer Start G-code
+M140 S[bed_temperature_initial_layer_single] ; tabla isit
+M104 S150 ; nozul on isitma (sizinti olmasin)
+G90
+G28 ; tum eksenler home
+M420 S1 ; kayitli mesh'i ac (G28'den SONRA olmali)
+M190 S[bed_temperature_initial_layer_single]
+M109 S[nozzle_temperature_initial_layer]
+G92 E0
+M83 ; goreli ekstrusyon
+G1 Z2 F600
+G1 X5 Y20 F6000
+G1 Z0.3 F600
+G1 X5 Y180 E12 F1000 ; temizleme cizgisi
+G92 E0
+G1 Z2 F600`;
+const DEF_END=`; Two Trees Bluer - Orca Slicer End G-code
+M83
+G1 E-4 F2400 ; geri cek
+G91
+G1 Z10 F600 ; nozulu kaldir
+G90
+G1 X0 Y200 F6000 ; tablayi one getir
+M104 S0
+M140 S0
+M107
+M84 X Y E ; Z motoru tutmaya devam eder`;
+
+function defaults(){return{
+  e:{mode:'out',cur:'407.70',sent:'100',meas:''},
+  z:{cur:'0'},
+  pid:{heat:'0',temp:'210',cyc:'8'},
+  backups:[{id:'ref',date:'2026-12-25',tag:"Referans yedek (E423.47'den güncellendi)",raw:'M92 X80.00 Y80.00 Z400.00 E407.70'}],
+  start:DEF_START,end:DEF_END,
+  macros:[
+    {id:'m1',name:'Filament Değiştirme',code:'M83\nG1 E5 F300\nG1 E-80 F1800\n; yeni filamenti tak, sonra:\nG1 E80 F600\nG1 E30 F150'},
+    {id:'m2',name:'Köşe Kontrol (sol ön)',code:'G28\nM420 S0\nG1 Z5 F600\nG1 X30 Y30 F6000\nG1 Z0.1 F300\n; diger koseler: X200 Y30, X200 Y200, X30 Y200 (once G1 Z5)'},
+    {id:'m3',name:'Tabla Temizleme Pozisyonu',code:'G28\nG1 Z50 F600\nG1 X0 Y200 F6000'}
+  ],
+  notes:[]
+}}
+function normalize(d){
+  const b=defaults(),obj=x=>x&&typeof x==='object'&&!Array.isArray(x)?x:{};
+  d=obj(d);
+  const arr=(k,need)=>Array.isArray(d[k])?d[k].filter(x=>x&&typeof x==='object'&&need.every(n=>typeof x[n]==='string')).map(x=>({...x,id:String(x.id||uid()).replace(/[^\w-]/g,'')})):b[k];
+  return{e:{...b.e,...obj(d.e)},z:{...b.z,...obj(d.z)},pid:{...b.pid,...obj(d.pid)},
+    backups:arr('backups',['date','tag','raw']),
+    start:typeof d.start==='string'?d.start:b.start,end:typeof d.end==='string'?d.end:b.end,
+    macros:arr('macros',['name','code']),
+    notes:arr('notes',['date','title','text']).map(n=>({...n,cal:Array.isArray(n.cal)?n.cal:[]}))};
+}
+let S;
+try{S=normalize(JSON.parse(localStorage.getItem(KEY)))}catch(e){S=defaults()}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){alert('Kayıt yapılamadı: tarayıcı depolaması dolu veya kapalı. JSON yedeği indir.')}}
+
+/* ---- kopyala ---- */
+let tt;
+function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),1300)}
+function legacyCopy(text){const a=document.createElement('textarea');a.value=text;a.style.position='fixed';a.style.opacity=0;document.body.appendChild(a);a.select();const ok=document.execCommand('copy');a.remove();toast(ok?'Kopyalandı!':'Kopyalanamadı')}
+function copy(text){navigator.clipboard&&window.isSecureContext?navigator.clipboard.writeText(text).then(()=>toast('Kopyalandı!'),()=>legacyCopy(text)):legacyCopy(text)}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-copy]');if(b)copy(b.dataset.copy)});
+const cmd=c=>`<div class="cmd"><code>${esc(c)}</code><button data-copy="${esc(c)}">Kopyala</button></div>`;
+
+/* ---- sekmeler ---- */
+['Hesaplayıcı','G-code Kılavuzu','M503 Yedek','Start / End','Donanım Notu'].forEach((n,i)=>{
+  const b=document.createElement('button');b.textContent=n;b.onclick=()=>show(i);$('nav').appendChild(b)});
+function show(i){[...$('nav').children].forEach((b,j)=>b.classList.toggle('on',i===j));document.querySelectorAll('.tab').forEach((t,j)=>t.classList.toggle('on',i===j));try{sessionStorage.setItem('tab',i)}catch(e){}}
+
+/* ---- E-step ---- */
+function eCalc(){
+  S.e={mode:$('eMode').value,cur:$('eCur').value,sent:$('eSent').value,meas:$('eMeas').value};save();
+  const rem=S.e.mode==='rem';
+  $('eLbl').textContent=rem?'İşarete Kalan (mm)':'Kumpasla Ölçülen (mm)';
+  const cur=+S.e.cur,sent=+S.e.sent,m=S.e.meas===''?NaN:+S.e.meas;
+  const real=rem?120-m:m;
+  let h='',val=null;
+  if(isNaN(m))h='<div class="mut">Ölçümü girince komut burada oluşur.</div>';
+  else if(!(cur>0&&sent>0&&real>0))h='<div class="note bad">Değerler geçersiz: gerçekte çıkan mesafe sıfırdan büyük olmalı.</div>';
+  else{
+    val=(cur*sent/real).toFixed(2);
+    const p=(val/cur-1)*100;
+    h=`<div>Gerçek çıkan: <b>${real.toFixed(2)} mm</b> · Değişim: <b>${p>=0?'+':''}${p.toFixed(2)}%</b></div>`;
+    if(Math.abs(p)>10)h+='<div class="note bad">%10\'dan büyük sapma. Kaydetmeden önce ölçümü ve dişli kaymasını/tıkanıklığı kontrol et.</div>';
+    h+=cmd('M92 E'+val)+cmd('M500');
+  }
+  $('eOut').innerHTML=h;
+  $('eList').innerHTML=`<li>Mevcut yedeği al${cmd('M503')}</li>
+  <li>${rem?'Filamenti ekstruder girişinden 120 mm yukarıda işaretle, sonra':'Rekoru sök, filamenti ağızda düz kes, sonra'} ${esc(S.e.sent||100)} mm sür${cmd('M83')}${cmd('G1 E'+(+S.e.sent||100)+' F100')}</li>
+  <li>Yeni değeri gönder${val?cmd('M92 E'+val):'<div class="mut">Yukarıya ölçümü gir.</div>'}</li>
+  <li>Kaydet ve doğrula${cmd('M500')}${cmd('M503')}</li>`;
+}
+['eMode','eCur','eSent','eMeas'].forEach(i=>$(i).addEventListener('input',eCalc));
+
+/* ---- Z offset ---- */
+const SYMS=[
+ ['Çizgiler arası boşluklu / yapışmıyor (nozul uzak)',[-0.05,-0.10],'Nozulu tablaya yaklaştırır. Boşluk büyükse -0.10 seçeneğini kullan.'],
+ ['Hafif kalkıyor ama az kaldı',[-0.02],'Küçük bir yaklaştırma.'],
+ ['Çizgiler şeffaf / dalgalı / tık sesi var (nozul yakın)',[0.05],'Nozulu tabladan uzaklaştırır.']];
+let sym=null;
+const sign=v=>(v>0?'+':'')+v.toFixed(2);
+function zShow(v,text){
+  const c='G29 S4 Z'+v.toFixed(2);
+  let h=`<div class="mut">${text}</div>`+cmd(c)+cmd('M500')+`<div class="row"><button data-copy="${c}\nM500">İkisini kopyala</button><button data-applied="${v.toFixed(2)}">Yazıcıya gönderdim, mevcut değer yap</button></div>`;
+  if(Math.abs(v)>0.5)h='<div class="note bad">Offset 0.5 mm\'den büyük. Nozul tablaya çarpabilir; bunun yerine mesh\'i yeniden al.</div>'+h;
+  return h;
+}
+function zRender(){
+  const cur=+$('zCur').value||0;
+  $('zSym').innerHTML=SYMS.map((s,i)=>`<button class="sym${sym===i?' on':''}" data-sym="${i}">${s[0]}</button>`).join('');
+  $('zOut').innerHTML=sym===null?'':sym==='c'?zShow(+$('zCustom').value,'Özel toplam offset.'):SYMS[sym][1].map(d=>zShow(cur+d,`${SYMS[sym][2]} Düzeltme ${sign(d)} → yeni toplam ${sign(cur+d)} mm`)).join('');
+}
+$('zSym').onclick=e=>{const b=e.target.closest('[data-sym]');if(b){sym=+b.dataset.sym;zRender()}};
+$('zOut').onclick=e=>{const b=e.target.closest('[data-applied]');if(b){S.z.cur=$('zCur').value=b.dataset.applied;sym=null;save();zRender();toast('Mevcut offset güncellendi')}};
+$('zCur').oninput=()=>{S.z.cur=$('zCur').value;save();zRender()};
+$('zBtn').onclick=()=>{if($('zCustom').value==='')return alert('Bir değer gir.');sym='c';zRender()};
+$('zCustom').oninput=()=>{if(sym==='c'){sym=null;zRender()}};
+
+/* ---- PID ---- */
+function pCalc(){
+  S.pid={heat:$('pHeat').value,temp:$('pTemp').value,cyc:$('pCyc').value};save();
+  const bed=S.pid.heat==='-1',t=+S.pid.temp,c=+S.pid.cyc;
+  if(!(t>0&&t<=(bed?110:300)&&Number.isInteger(c)&&c>=3&&c<=20))return $('pOut').innerHTML=`<div class="note bad">Sıcaklık 1–${bed?110:300} °C, döngü 3–20 olmalı.</div>`;
+  let h='';
+  if(!bed&&t>240)h+='<div class="note bad">PTFE astarlı hotend\'de 240 °C üstüne çıkma.</div>';
+  if(bed)h+='<div class="note">Tabla PID\'i yalnızca firmware\'de PIDTEMPBED açıksa çalışır. "Bad heater id" derse kapalıdır.</div>';
+  h+=cmd(`M303 E${S.pid.heat} S${t} C${c} U1`)+cmd('M500')+'<div class="mut">U1 sonucu uygular; "PID Autotune finished" yazısını gördükten sonra M500 gönder.'+(bed?'':' Fanı baskıdaki gibi çalıştırarak yap.')+'</div>';
+  $('pOut').innerHTML=h;
+}
+$('pHeat').onchange=()=>{$('pTemp').value=$('pHeat').value==='-1'?60:210;pCalc()};
+['pTemp','pCyc'].forEach(i=>$(i).oninput=pCalc);
+
+$('vault').innerHTML=[['Durum / EEPROM',['M503','M500','M501','M502']],['Hareket / Tabla',['G28','G29','M420 S1','M420 S0','M84']],['Isıtma / Fan',['M104 S200','M140 S60','M106 S255','M107','M104 S0','M140 S0']]]
+ .map(([t,l])=>`<div class="mut">${t}</div><div class="row">${l.map(c=>`<button data-copy="${c}"><code>${c}</code></button>`).join('')}</div>`).join('')
+ +'<div class="mut">Mesh Bed Leveling\'de tek başına G29 yalnızca mesh\'i raporlar (ölçüm: G29 S1, sonra G29 S2). M502 fabrika ayarlarını yükler; ardından M500 gönderirsen kalibrasyonların silinir.</div>';
+
+/* ---- kılavuz: kod|kategori|rozet|açıklama ---- */
+const CATS={h:'Hareket',i:'Isıtma/Fan',k:'Kalibrasyon/Mesh',a:'EEPROM/Ayar',e:'Ekstruder/Durum'};
+const BADGE={oku:'Sadece Okur',kalici:'Kalıcı Değiştirir',isi:'Isıtma',kritik:'Kritik',hareket:'Hareket',gecici:'Geçici Ayar'};
+const G=`G0 / G1|h|hareket|Doğrusal hareket ve ekstrüzyon (X Y Z E, F hız mm/dk)
+G2 / G3|h|hareket|Saat yönünde / tersine yay hareketi*
+G4|h|gecici|Bekle (P milisaniye, S saniye)
+G10|e|hareket|Firmware geri çekme (retraction)*
+G11|e|hareket|Firmware geri çekmeyi geri al*
+G21|a|gecici|Birimleri milimetre yap*
+G26|k|isi|Mesh doğrulama deseni bas*
+G27|h|hareket|Nozulu park et*
+G28|h|hareket|Eksenleri home et (eve dön); mesh'i kapatabilir
+G29|k|oku|MBL'de mesh değerlerini raporla (ABL'de ölçüm başlatır, tabla hareket eder)
+G29 S1|k|hareket|Manuel mesh ölçümünü başlat
+G29 S2|k|hareket|Noktayı kaydet, sonraki mesh noktasına geç
+G29 S3|k|gecici|Tek mesh noktasını elle değiştir (I J Z), kaydetmek için M500
+G29 S4|k|gecici|Mesh Z offset ayarla (mutlak değer), kaydetmek için M500
+G29 S5|k|kritik|Mesh'i sil ve kapat
+G30|k|hareket|Tek nokta prob ölçümü*
+G90|h|gecici|Mutlak konumlandırma
+G91|h|gecici|Göreli konumlandırma
+G92|h|gecici|Mevcut konumu ayarla (ör. G92 E0 ekstruder sıfırla)
+M0|e|gecici|Baskıyı durdur, kullanıcı onayı bekle*
+M17|h|gecici|Motorları etkinleştir
+M18 / M84|h|gecici|Motorları kapat (serbest bırak); eksen konumu kaybolabilir
+M20|e|oku|SD kart dosyalarını listele*
+M21|e|gecici|SD kartı başlat*
+M22|e|gecici|SD kartı serbest bırak*
+M23|e|gecici|SD'den dosya seç*
+M24|e|hareket|SD baskısını başlat / devam ettir*
+M25|e|gecici|SD baskısını duraklat*
+M27|e|oku|SD baskı ilerlemesini raporla*
+M31|e|oku|Baskı süresini raporla
+M42|a|kritik|Kart pinini doğrudan kontrol et
+M43|a|oku|Pin durumlarını raporla*
+M48|k|hareket|Prob tekrarlanabilirlik testi*
+M73|e|gecici|Ekranda baskı yüzdesi ayarla*
+M75|e|gecici|Baskı zamanlayıcısını başlat
+M77|e|gecici|Baskı zamanlayıcısını durdur
+M78|e|oku|Baskı istatistikleri*
+M81|a|kritik|Güç kaynağını kapat*
+M82|e|gecici|Ekstruder mutlak modu
+M83|e|gecici|Ekstruder göreli modu
+M85|a|gecici|Hareketsizlikte kapatma süresi
+M92|a|gecici|Eksen adım/mm ayarla (E-step), kaydetmek için M500
+M104|i|isi|Nozul sıcaklığı ayarla (beklemeden); S0 ısıtmayı kapat
+M105|i|oku|Sıcaklıkları oku
+M106|i|gecici|Parça soğutma fanını aç / hız (S0-255)
+M107|i|gecici|Parça soğutma fanını kapat
+M108|i|kritik|Sıcaklık beklemesini iptal et ve devam et
+M109|i|isi|Nozul sıcaklığını ayarla ve bekle (R ile soğumayı da bekler)
+M110|e|gecici|Satır numarasını ayarla
+M111|e|gecici|Hata ayıklama seviyesi
+M112|a|kritik|ACİL DURDUR: her şeyi kapat, yazıcıyı resetlemek gerekir
+M114|e|oku|Mevcut eksen konumunu raporla
+M115|e|oku|Firmware sürümü ve yeteneklerini göster
+M117|e|gecici|LCD ekranda mesaj göster
+M118|e|gecici|Seri porta mesaj yaz
+M119|k|oku|Endstop (limit anahtarı) durumunu oku
+M120|h|gecici|Endstop kontrolünü aç
+M121|h|kritik|Endstop kontrolünü kapat (eksen çarpabilir)
+M140|i|isi|Tabla sıcaklığı ayarla (beklemeden); S0 kapat
+M149|a|gecici|Sıcaklık birimi seç (C/F/K)*
+M155|i|gecici|Otomatik sıcaklık raporlama aralığı*
+M190|i|isi|Tabla sıcaklığını ayarla ve bekle (R ile soğumayı da bekler)
+M200|e|gecici|Volumetrik ekstrüzyon / filament çapı*
+M201|a|gecici|Maksimum ivme (mm/s²)
+M203|a|gecici|Maksimum hız (mm/s)
+M204|a|gecici|Baskı / geri çekme / boş hareket ivmesi (P R T)
+M205|a|gecici|Jerk / junction deviation ayarları
+M206|a|gecici|Home offset ayarla*
+M207|e|gecici|Firmware retraction ayarları*
+M208|e|gecici|Retraction geri alma ayarları*
+M211|h|kritik|Yazılım eksen limitlerini aç / kapat (S0 tehlikeli)
+M220|h|gecici|Baskı hızı yüzdesi (S100 normal)
+M221|e|gecici|Akış (flow) yüzdesi
+M226|a|gecici|Pin durumunu bekle*
+M290|k|hareket|Babystep: baskı sırasında anlık Z offset*
+M300|e|gecici|Bip sesi çal*
+M301|i|gecici|Hotend PID (P I D) değerleri, kaydetmek için M500
+M302|e|kritik|Soğuk ekstrüzyon korumasını ayarla (P1 korumayı kaldırır)
+M303|i|isi|PID otomatik kalibrasyonu (E0 hotend, E-1 tabla, U1 uygula)
+M304|i|gecici|Tabla PID değerleri*
+M400|h|gecici|Tüm hareketler bitene kadar bekle
+M401|k|hareket|Probu indir*
+M402|k|hareket|Probu kaldır*
+M410|h|kritik|Hareketi hemen durdur (konum kayabilir)
+M412|e|gecici|Filament sensörü aç / kapat*
+M413|a|gecici|Elektrik kesintisinden devam özelliği*
+M420|k|gecici|Mesh leveling aç / kapat (S1/S0), durum raporla (V)
+M421|k|gecici|Mesh noktası ayarla*
+M428|a|gecici|Mevcut konumdan home offset hesapla*
+M500|a|kalici|Ayarları EEPROM'a kaydet
+M501|a|gecici|EEPROM'daki ayarları geri yükle (kaydedilmemişler silinir)
+M502|a|kritik|Fabrika ayarlarını RAM'e yükle (kaydetmek için M500)
+M503|a|oku|Tüm ayarları raporla (yedek almak için)
+M504|a|oku|EEPROM verisini doğrula
+M510|a|kritik|Makineyi kilitle*
+M524|e|kritik|SD baskısını iptal et*
+M600|e|hareket|Filament değiştirme (duraklat ve park et)*
+M603|e|gecici|Filament yükleme / çıkarma mesafeleri*
+M701|e|hareket|Filament yükle*
+M702|e|hareket|Filament çıkar*
+M851|k|gecici|Prob Z offset (prob takılıysa), kaydetmek için M500*
+M900|e|gecici|Linear Advance K değeri*
+M997|a|kritik|Firmware güncelleme / bootloader'a geç*
+M999|a|kritik|Hata sonrası yeniden başlat
+T0|e|gecici|Ekstruder 0'ı seç`.split('\n').map(l=>{const[c,k,b,d]=l.split('|');return{c,k,b,d}});
+const low=s=>s.toLocaleLowerCase('tr-TR');
+const fold=s=>low(s).replace(/[çğıöşüâî]/g,c=>({'ç':'c','ğ':'g','ı':'i','ö':'o','ş':'s','ü':'u','â':'a','î':'i'}[c]));
+let cat='';
+function gRender(){
+  const raw=$('q').value.trim();
+  // Türkçe karakter yazıldıysa duyarlı, yazılmadıysa duyarsız arama
+  const sens=/[çğıöşü]/i.test(raw),f=sens?low:s=>fold(s).replace(/i̇/g,'i');
+  const q=f(raw);
+  const r=G.filter(x=>(!cat||x.k===cat)&&(!q||[q,q.replace(/k$/,'ğ'),q.replace(/k$/,'g')].some(v=>f(x.c+' '+x.d+' '+BADGE[x.b]+' '+CATS[x.k]).includes(v))||fold(x.c).includes(fold(raw))));
+  $('count').textContent=r.length+' / '+G.length+' komut';
+  $('list').innerHTML=r.map(x=>`<div class="g"><code>${x.c}</code><span>${x.d}</span><span class="badge b-${x.b}">${BADGE[x.b]}</span><button data-copy="${{'G0 / G1':'G1','M18 / M84':'M84'}[x.c]||x.c.split(' / ')[0]}">Kopyala</button></div>`).join('')||'<div class="mut">Sonuç yok.</div>';
+}
+$('filters').innerHTML=[['','Tümü'],...Object.entries(CATS)].map(([k,n])=>`<button data-cat="${k}" class="${k?'':'on'}">${n}</button>`).join('');
+$('filters').onclick=e=>{const b=e.target.closest('[data-cat]');if(!b)return;cat=b.dataset.cat;[...$('filters').children].forEach(x=>x.classList.toggle('on',x===b));gRender()};
+$('q').oninput=gRender;
+
+/* ---- M503 ---- */
+function parse(raw){
+  const o={};
+  for(let line of String(raw).split(/\r?\n/)){
+    line=line.replace(/^\s*(?:(?:>>>|<<<|Recv:|SENDING:)\s*)?(?:echo:)?\s*/i,'').split(';')[0].trim();
+    const m=line.match(/^(M92|M201|M203|M204|M301|M304|M851|M420|G29\s+S4)\b(.*)$/i);
+    if(!m)continue;
+    const c=m[1].toUpperCase().replace(/\s+/,' ');
+    for(const p of m[2].matchAll(/([A-Z])\s*(-?(?:\d+\.?\d*|\.\d+))/gi)){
+      const a=p[1].toUpperCase();
+      if(a==='T'&&c!=='M204')continue;
+      o[c+' '+a]=+p[2];
+    }
+  }
+  return o;
+}
+const sorted=()=>S.backups.map((b,i)=>[b,i]).sort((a,b)=>a[0].date.localeCompare(b[0].date)||a[1]-b[1]).map(x=>x[0]);
+function fillSelects(reset){
+  const l=sorted(),opts=l.map(b=>`<option value="${esc(b.id)}">${esc(b.date)} — ${esc(b.tag)}</option>`).join('');
+  const keep=['cOld','cNew'].map(i=>$(i).value);
+  $('cOld').innerHTML=$('cNew').innerHTML=opts;
+  [l.length-2,l.length-1].forEach((d,j)=>{const s=$(['cOld','cNew'][j]);const k=!reset&&l.some(b=>b.id===keep[j]);s.value=k?keep[j]:(l[Math.max(0,d)]||{}).id||''});
+}
+function mRender(reset){
+  fillSelects(reset);
+  $('mList').innerHTML=sorted().reverse().map(b=>{const p=parse(b.raw);return`<details><summary>${esc(b.date)} — ${esc(b.tag)}</summary><div class="mut">${Object.entries(p).map(([k,v])=>`${k}: ${v}`).join(' · ')||'Ayrıştırılan değer yok'}</div><textarea readonly>${esc(b.raw)}</textarea><div class="row"><button data-copy="${esc(b.raw)}">Ham metni kopyala</button><button data-del="backups" data-id="${b.id}">Sil</button></div></details>`}).join('')||'<div class="mut">Henüz yedek yok.</div>';
+  compare();
+}
+function compare(){
+  const get=i=>S.backups.find(b=>b.id===$(i).value),a=get('cOld'),b=get('cNew');
+  if(!b){$('checks').innerHTML='';$('cmp').innerHTML='';return}
+  const pa=a?parse(a.raw):{},pb=parse(b.raw),w=[];
+  if(pb['M420 S']===0)w.push(['bad','Mesh Bed Leveling kapalı görünüyor! (M420 S0) Baskıda Start G-code içinde G28\'den sonra M420 S1 olmalı.']);
+  const ea=pa['M92 E'],eb=pb['M92 E'];
+  if(a&&a!==b&&ea&&eb&&Math.abs(eb-ea)/ea>0.10)w.push(['bad',`E-step sapması yüksek! ${ea} → ${eb}`]);
+  if(!Object.keys(pb).length)w.push(['','Bu yedekte tanınan satır yok.']);
+  $('checks').innerHTML=w.map(([c,t])=>`<div class="note ${c}">${esc(t)}</div>`).join('')||'<div class="note ok">Kontrol edilen kurallarda uyarı yok.</div>';
+  const keys=[...new Set([...Object.keys(pa),...Object.keys(pb)])];
+  $('cmp').innerHTML='<tr><th>Değer</th><th>Eski</th><th>Yeni</th><th>Fark</th></tr>'+keys.map(k=>{
+    const x=pa[k],y=pb[k];let d='<span class="mut">tek yedekte var</span>';
+    if(x!==undefined&&y!==undefined){
+      const df=y-x,p=x?df/Math.abs(x)*100:null;
+      d=Math.abs(df)<1e-9?'<span class="mut">aynı</span>':`<span class="badge ${p!==null&&Math.abs(p)>10?'b-kritik':'b-kalici'}">${df>0?'+':''}${+df.toFixed(5)}${p===null?'':` (${p>0?'+':''}${p.toFixed(2)}%)`}</span>`;
+    }
+    return`<tr><td><code>${k}</code></td><td>${x??'—'}</td><td>${y??'—'}</td><td>${d}</td></tr>`}).join('');
+}
+$('cOld').onchange=$('cNew').onchange=compare;
+$('mSave').onclick=()=>{
+  const raw=$('mRaw').value.trim();if(!raw)return alert('M503 çıktısını yapıştır.');
+  const p=parse(raw);
+  if(!Object.keys(p).length&&!confirm('Tanınan M503 satırı bulunamadı. Yine de kaydedilsin mi?'))return;
+  S.backups.push({id:uid(),date:$('mDate').value||today(),tag:$('mTag').value.trim()||'Etiketsiz',raw});
+  if(p['M92 E']!==undefined)S.e.cur=$('eCur').value=String(p['M92 E']);
+  if(p['G29 S4 Z']!==undefined)S.z.cur=$('zCur').value=String(p['G29 S4 Z']);
+  save();$('mRaw').value=$('mTag').value='';mRender(true);eCalc();zRender();toast('Yedek kaydedildi');
+};
+
+/* ---- şablonlar ve makrolar ---- */
+$('tpl').innerHTML=[['start','Start G-code'],['end','End G-code']].map(([k,n])=>`<div class="card"><h2>${n}</h2><textarea id="tx_${k}" style="min-height:320px" spellcheck="false"></textarea><div class="row"><button data-t="save" data-k="${k}">Kaydet</button><button data-t="reset" data-k="${k}">Varsayılana Dön</button><button data-t="copy" data-k="${k}">Tek Tıkla Kopyala</button></div></div>`).join('');
+const fillTpl=()=>{$('tx_start').value=S.start;$('tx_end').value=S.end};
+$('tpl').onclick=e=>{const b=e.target.closest('[data-t]');if(!b)return;const k=b.dataset.k,a=b.dataset.t,t=$('tx_'+k);
+  if(a==='copy')copy(t.value);
+  else if(a==='save'){S[k]=t.value;save();toast('Kaydedildi')}
+  else if(confirm('Varsayılan şablona dönülsün mü?')){S[k]=k==='start'?DEF_START:DEF_END;save();t.value=S[k]}};
+function kRender(){$('macros').innerHTML=S.macros.map(m=>`<div class="card"><h2>${esc(m.name)}</h2><textarea readonly>${esc(m.code)}</textarea><div class="row"><button data-copy="${esc(m.code)}">Kopyala</button><button data-del="macros" data-id="${m.id}">Sil</button></div></div>`).join('')}
+$('kAdd').onclick=()=>{const name=$('kName').value.trim(),code=$('kCode').value.trim();if(!name||!code)return alert('Ad ve G-code gerekli.');S.macros.push({id:uid(),name,code});save();$('kName').value=$('kCode').value='';kRender()};
+
+/* ---- notlar ---- */
+const CALS=['E-step','PID Hotend','PID Tabla','Z-Offset/Mesh'];
+$('nCal').innerHTML=CALS.map(c=>`<span><input type="checkbox" value="${c}" id="c_${c}"> <label for="c_${c}" style="display:inline">${c}</label></span>`).join('');
+function nRender(){$('notes').innerHTML=[...S.notes].sort((a,b)=>b.date.localeCompare(a.date)).map(n=>`<div class="card"><h2>${esc(n.date)} — ${esc(n.title)}</h2><div style="white-space:pre-wrap">${esc(n.text)}</div><div class="row" style="margin-top:8px">${n.cal.map(c=>`<span class="badge b-kalici">${esc(c)}</span>`).join('')}</div><button data-del="notes" data-id="${n.id}">Sil</button></div>`).join('')||'<div class="mut">Henüz not yok.</div>'}
+$('nAdd').onclick=()=>{const title=$('nTitle').value.trim();if(!title)return alert('Başlık gerekli.');
+  const boxes=[...$('nCal').querySelectorAll('input')];
+  S.notes.push({id:uid(),date:$('nDate').value||today(),title,text:$('nText').value.trim(),cal:boxes.filter(b=>b.checked).map(b=>b.value)});
+  save();$('nTitle').value=$('nText').value='';boxes.forEach(b=>b.checked=false);nRender()};
+
+document.addEventListener('click',e=>{const b=e.target.closest('[data-del]');if(!b||!confirm('Bu kayıt silinsin mi?'))return;
+  S[b.dataset.del]=S[b.dataset.del].filter(x=>x.id!==b.dataset.id);save();mRender();kRender();nRender()});
+
+/* ---- JSON yedek ---- */
+$('exp').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({app:'marlin-panel',...S},null,2)],{type:'application/json'}));a.download=`marlin-panel-yedek-${today()}.json`;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+$('imp').onclick=()=>$('file').click();
+$('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;
+  try{const d=JSON.parse(await f.text());if(d.app!=='marlin-panel')throw 0;
+    if(!confirm('Mevcut tüm veriler bu yedekle değiştirilsin mi?'))return;
+    S=normalize(d);save();init();toast('Yedek yüklendi');
+  }catch(err){alert('Geçerli bir panel yedeği değil.')}};
+
+function init(){
+  $('eMode').value=S.e.mode;$('eCur').value=S.e.cur;$('eSent').value=S.e.sent;$('eMeas').value=S.e.meas;
+  $('zCur').value=S.z.cur;$('pHeat').value=S.pid.heat;$('pTemp').value=S.pid.temp;$('pCyc').value=S.pid.cyc;
+  $('mDate').value=$('nDate').value=today();sym=null;
+  fillTpl();eCalc();zRender();pCalc();gRender();mRender(true);kRender();nRender();
+}
+init();
+let t0=0;try{t0=+sessionStorage.getItem('tab')||0}catch(e){}
+show(t0);
+if('serviceWorker'in navigator&&location.protocol!=='file:')navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>

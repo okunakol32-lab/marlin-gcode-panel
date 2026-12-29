@@ -46,6 +46,14 @@ ol{padding-left:20px;margin:6px 0}ol li{margin-bottom:8px}
 table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;white-space:nowrap}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ok);color:#06210f;font-weight:600;padding:8px 18px;border-radius:20px;opacity:0;pointer-events:none;transition:opacity .2s;z-index:10}
 #toast.on{opacity:1}
+header select{width:auto}
+#conn{display:flex;flex-wrap:wrap;gap:8px;align-items:center;flex-basis:100%}
+#temps{font-family:ui-monospace,Consolas,monospace}
+#estop{background:#b3171f;border-color:#ff6464;color:#fff;font-weight:700;margin-left:auto}
+button:disabled{opacity:.45;cursor:not-allowed}
+#term{height:55vh;min-height:260px;overflow:auto;background:#0a0c0f;border:1px solid var(--line);border-radius:6px;padding:8px;font:12px/1.5 ui-monospace,Consolas,monospace;margin-bottom:8px;white-space:pre-wrap;overflow-wrap:anywhere}
+#term .tx{color:var(--ac)}#term .rx{color:var(--ok)}#term .ok{color:var(--mut)}#term .err{color:var(--bad)}#term .sys{color:var(--warn)}
+.jog{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;max-width:330px;margin-bottom:8px}.jog button{padding:12px 4px;font-weight:600}
 @media(max-width:640px){.g{grid-template-columns:1fr auto;gap:4px 8px}.g code{grid-column:1}.g button{grid-column:2;grid-row:1/span 3}.g span{grid-column:1}.g .badge{justify-self:start}}
 </style>
 </head>
@@ -55,11 +63,26 @@ table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--li
   <button id="exp">JSON Yedek İndir</button>
   <button id="imp">JSON Yükle</button>
   <input type="file" id="file" accept=".json,application/json" hidden>
+  <div id="conn">
+    <select id="baud" aria-label="Baud Rate"><option>115200</option><option>250000</option></select>
+    <button id="cBtn">Yazıcıya Bağlan (USB)</button>
+    <span id="cState" class="badge b-gecici">Bağlı Değil</span>
+    <span id="noSerial" class="mut" hidden>Sadece PC Chrome/Edge</span>
+    <span id="temps" hidden>Nozul —  ·  Tabla —</span>
+    <button id="estop" disabled>ACİL DURDUR (M112)</button>
+  </div>
 </header>
 <nav id="nav"></nav>
 <main>
 
-<section class="tab" id="t0"><div class="grid">
+<section class="tab" id="t0" data-send><div class="grid">
+  <div class="card">
+    <h2>Kontrollü Eksen Hareket Paneli</h2>
+    <div class="note">Önce <code>G28</code> yap. Home edilmemiş yazıcı konumunu bilmez ve sınıra çarpabilir. Z eksi yönde küçük adım kullan.</div>
+    <label>Adım<select id="jStep"><option value="0.1">0.1 mm</option><option value="1" selected>1 mm</option><option value="10">10 mm</option><option value="50">50 mm (Z en fazla 10)</option></select></label>
+    <div class="jog" id="jog"></div>
+    <div class="row" id="homes"></div>
+  </div>
   <div class="card">
     <h2>E-step Kalibrasyonu</h2>
     <div class="row">
@@ -119,6 +142,17 @@ table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--li
     <button id="mSave">Yedeği Kaydet</button>
   </div>
   <div class="card">
+    <h2>M503 Eksen Limit Kontrolü</h2>
+    <div class="note">M503 eksen limitlerini içermez; limitler <code>M211</code> çıktısındadır. Canlı butonu ikisini de gönderir. Elle yapıştırırken M211 çıktısını da M503 kutusuna ekle.</div>
+    <div class="row"><label>Beklenen X max<input id="limX" type="number"></label><label>Beklenen Y max<input id="limY" type="number"></label><label>Beklenen Z max<input id="limZ" type="number"></label></div>
+    <div id="limOut"></div>
+  </div>
+  <div class="card">
+    <h2>M119 Endstop Okuyucu</h2>
+    <label>M119 çıktısı<textarea id="esRaw" style="min-height:110px" placeholder="M119 çıktısını yapıştır veya Canlı Konsol'dan çek"></textarea></label>
+    <div id="esOut"></div>
+  </div>
+  <div class="card">
     <h2>Eski / Yeni Kıyaslama</h2>
     <div class="row"><label style="flex-basis:220px">Eski yedek<select id="cOld"></select></label><label style="flex-basis:220px">Yeni yedek (kontrol edilen)<select id="cNew"></select></label></div>
     <div id="checks"></div>
@@ -148,6 +182,17 @@ table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid var(--li
     <button id="nAdd">Kaydı Ekle</button>
   </div>
   <div id="notes"></div>
+</section>
+
+<section class="tab" id="t5">
+  <div class="card">
+    <h2>Canlı Konsol (Pronterface)</h2>
+    <div id="term" role="log"></div>
+    <div class="row"><button id="tClear">Temizle</button><button id="tScroll">Oto-kaydırma: Açık</button><button id="tCopy">Konsolu Kopyala</button><span><input type="checkbox" id="hideT"> <label for="hideT" style="display:inline">M105 satırlarını gizle</label></span></div>
+    <div class="row" style="flex-wrap:nowrap"><input id="gIn" placeholder="G-code yaz, Enter ile gönder (↑/↓ geçmiş)" autocomplete="off" autocapitalize="characters" spellcheck="false"><button id="gBtn">Gönder</button></div>
+    <div class="row"><button id="q503">M503 Çek &amp; Analiz Et</button><button id="q119">M119 Çek &amp; Kontrol Et</button><button id="qHeat">Isıtma Kapat (M104 S0 + M140 S0)</button><button id="qMot">Motorları Serbest Bırak (M84)</button></div>
+    <div class="mut">Bağlı değilken bu butonlar komutu panoya kopyalar. Acil durumda yazıcının güç düğmesini kullan.</div>
+  </div>
 </section>
 </main>
 <div id="toast" role="status">Kopyalandı!</div>
@@ -199,13 +244,14 @@ function defaults(){return{
     {id:'m2',name:'Köşe Kontrol (sol ön)',code:'G28\nM420 S0\nG1 Z5 F600\nG1 X30 Y30 F6000\nG1 Z0.1 F300\n; diger koseler: X200 Y30, X200 Y200, X30 Y200 (once G1 Z5)'},
     {id:'m3',name:'Tabla Temizleme Pozisyonu',code:'G28\nG1 Z50 F600\nG1 X0 Y200 F6000'}
   ],
-  notes:[]
+  notes:[],
+  lim:{x:'',y:'',z:''},baud:'115200'
 }}
 function normalize(d){
   const b=defaults(),obj=x=>x&&typeof x==='object'&&!Array.isArray(x)?x:{};
   d=obj(d);
   const arr=(k,need)=>Array.isArray(d[k])?d[k].filter(x=>x&&typeof x==='object'&&need.every(n=>typeof x[n]==='string')).map(x=>({...x,id:String(x.id||uid()).replace(/[^\w-]/g,'')})):b[k];
-  return{e:{...b.e,...obj(d.e)},z:{...b.z,...obj(d.z)},pid:{...b.pid,...obj(d.pid)},
+  return{lim:{...b.lim,...obj(d.lim)},baud:d.baud==='250000'?'250000':'115200',e:{...b.e,...obj(d.e)},z:{...b.z,...obj(d.z)},pid:{...b.pid,...obj(d.pid)},
     backups:arr('backups',['date','tag','raw']),
     start:typeof d.start==='string'?d.start:b.start,end:typeof d.end==='string'?d.end:b.end,
     macros:arr('macros',['name','code']),
@@ -220,11 +266,11 @@ let tt;
 function toast(msg){const t=$('toast');t.textContent=msg;t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),1300)}
 function legacyCopy(text){const a=document.createElement('textarea');a.value=text;a.style.position='fixed';a.style.opacity=0;document.body.appendChild(a);a.select();const ok=document.execCommand('copy');a.remove();toast(ok?'Kopyalandı!':'Kopyalanamadı')}
 function copy(text){navigator.clipboard&&window.isSecureContext?navigator.clipboard.writeText(text).then(()=>toast('Kopyalandı!'),()=>legacyCopy(text)):legacyCopy(text)}
-document.addEventListener('click',e=>{const b=e.target.closest('[data-copy]');if(b)copy(b.dataset.copy)});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-copy]');if(!b)return;if(linked()&&b.closest('[data-send]'))sendUser(b.dataset.copy);else copy(b.dataset.copy)});
 const cmd=c=>`<div class="cmd"><code>${esc(c)}</code><button data-copy="${esc(c)}">Kopyala</button></div>`;
 
 /* ---- sekmeler ---- */
-['Hesaplayıcı','G-code Kılavuzu','M503 Yedek','Start / End','Donanım Notu'].forEach((n,i)=>{
+['Hesaplayıcı','G-code Kılavuzu','M503 Yedek','Start / End','Donanım Notu','Canlı Konsol'].forEach((n,i)=>{
   const b=document.createElement('button');b.textContent=n;b.onclick=()=>show(i);$('nav').appendChild(b)});
 function show(i){[...$('nav').children].forEach((b,j)=>b.classList.toggle('on',i===j));document.querySelectorAll('.tab').forEach((t,j)=>t.classList.toggle('on',i===j));try{sessionStorage.setItem('tab',i)}catch(e){}}
 
@@ -471,9 +517,8 @@ $('mSave').onclick=()=>{
   const p=parse(raw);
   if(!Object.keys(p).length&&!confirm('Tanınan M503 satırı bulunamadı. Yine de kaydedilsin mi?'))return;
   S.backups.push({id:uid(),date:$('mDate').value||today(),tag:$('mTag').value.trim()||'Etiketsiz',raw});
-  if(p['M92 E']!==undefined)S.e.cur=$('eCur').value=String(p['M92 E']);
-  if(p['G29 S4 Z']!==undefined)S.z.cur=$('zCur').value=String(p['G29 S4 Z']);
-  save();$('mRaw').value=$('mTag').value='';mRender(true);eCalc();zRender();toast('Yedek kaydedildi');
+  applyCurrent(p);
+  save();$('mRaw').value=$('mTag').value='';liveAnalyze();mRender(true);eCalc();zRender();toast('Yedek kaydedildi');
 };
 
 /* ---- şablonlar ve makrolar ---- */
@@ -507,11 +552,237 @@ $('file').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)r
     S=normalize(d);save();init();toast('Yedek yüklendi');
   }catch(err){alert('Geçerli bir panel yedeği değil.')}};
 
+/* ===== Eksen hareket paneli ===== */
+function jRender(){
+  const st=+$('jStep').value;
+  const b=(ax,dir)=>{const d=ax==='Z'?Math.min(st,10):st;return`<button data-jog data-copy="G91\nG1 ${ax}${dir<0?'-':''}${d} F${ax==='Z'?600:3000}\nG90">${ax}${dir>0?'+':'−'}</button>`};
+  $('jog').innerHTML=['<span></span>',b('Y',1),b('Z',1),b('X',-1),'<span></span>',b('X',1),'<span></span>',b('Y',-1),b('Z',-1)].join('');
+}
+$('jStep').onchange=jRender;
+$('homes').innerHTML=[['G28','Tümünü Home'],['G28 X','Home X'],['G28 Y','Home Y'],['G28 Z','Home Z'],['M114','Konum (M114)']].map(([c,n])=>`<button data-fixed data-copy="${c}">${n}</button>`).join('');
+
+/* ===== M503 canlı analiz, eksen limiti, M119 ===== */
+function applyCurrent(p){
+  if(p['M92 E']!==undefined){
+    if(+S.e.cur!==p['M92 E'])S.e.meas=$('eMeas').value=''; // eski ölçüm yeni E ile ikinci kez hesaplanmasın
+    S.e.cur=$('eCur').value=String(p['M92 E']);
+  }
+  if(p['G29 S4 Z']!==undefined)S.z.cur=$('zCur').value=String(p['G29 S4 Z']);
+}
+function parseLimits(raw){
+  const get=k=>{const m=String(raw).match(new RegExp(k+':\\s*X(-?[\\d.]+)\\s+Y(-?[\\d.]+)\\s+Z(-?[\\d.]+)','i'));return m&&{x:+m[1],y:+m[2],z:+m[3]}};
+  const en=String(raw).match(/M211\s+S([01])/);
+  return{min:get('Min'),max:get('Max'),on:en?en[1]==='1':null};
+}
+function liveAnalyze(){
+  const raw=$('mRaw').value,l=parseLimits(raw),w=[];
+  S.lim={x:$('limX').value,y:$('limY').value,z:$('limZ').value};
+  let h='';
+  if(l.on===false)w.push(['bad','Yazılım eksen limitleri KAPALI (M211 S0).']);
+  if(l.max){
+    h='<div class="scroll"><table><tr><th>Eksen</th><th>Min</th><th>Max</th><th>Beklenen max</th></tr>'+['x','y','z'].map(a=>`<tr><td>${a.toUpperCase()}</td><td>${l.min?l.min[a]:'—'}</td><td>${l.max[a]}</td><td>${esc(S.lim[a]||'—')}</td></tr>`).join('')+'</table></div>';
+    for(const a of ['x','y','z']){
+      if(S.lim[a]!==''&&Math.abs(l.max[a]-S.lim[a])>0.5)w.push(['bad',`${a.toUpperCase()} max ${l.max[a]} mm, beklenen ${S.lim[a]} mm.`]);
+      if(l.max[a]<=(l.min?l.min[a]:0))w.push(['bad',`${a.toUpperCase()} limiti geçersiz (max ≤ min).`]);
+    }
+    if(!w.length)w.push(S.lim.x||S.lim.y||S.lim.z?['ok','Girilen beklenen değerlerle uyumsuzluk yok.']:['','Karşılaştırmak için baskı alanı değerlerini gir.']);
+  }else h='<div class="mut">M503 kutusunda Min/Max satırı yok (M211 çıktısı gerekli).</div>';
+  $('limOut').innerHTML=h+w.map(([c,t])=>`<div class="note ${c}">${esc(t)}</div>`).join('');
+  const p=parse(raw),warn=p['M420 S']===0?'<div class="note bad">Mesh Bed Leveling kapalı görünüyor! (M420 S0)</div>':'';
+  const ref=sorted().pop(),re=ref&&parse(ref.raw)['M92 E'],ne=p['M92 E'];
+  $('liveOut').innerHTML=Object.keys(p).length?`<div class="mut">Kutudaki değerler: ${esc(Object.entries(p).map(([k,v])=>k+': '+v).join(' · '))}</div>${warn}${re&&ne&&Math.abs(ne-re)/re>0.1?`<div class="note bad">E-step sapması yüksek! ${re} → ${ne}</div>`:''}<div class="mut">Kıyaslama tablosuna eklemek için "Yedeği Kaydet".</div>`:'';
+}
+$('mSave').insertAdjacentHTML('afterend','<div id="liveOut" style="margin-top:8px"></div>');
+$('mRaw').addEventListener('input',liveAnalyze);
+['limX','limY','limZ'].forEach(i=>$(i).addEventListener('input',()=>{liveAnalyze();save()}));
+function esRender(){
+  const raw=$('esRaw').value,rows=[...raw.matchAll(/^\s*(?:(?:>>>|<<<|Recv:)\s*)?(?:echo:)?\s*([a-z]\d?_(?:min|max|probe)|z_probe|probe_en|filament(?:_\d)?)\s*:\s*(TRIGGERED|open)/gim)];
+  $('esOut').innerHTML=rows.length?'<table><tr><th>Sensör</th><th>Durum</th></tr>'+rows.map(r=>`<tr><td><code>${esc(r[1])}</code></td><td><span class="badge ${r[2].toLowerCase()==='open'?'b-oku':'b-kritik'}">${r[2].toLowerCase()==='open'?'Açık (open)':'Tetikli (TRIGGERED)'}</span></td></tr>`).join('')+'</table><div class="note">Eksen anahtara değmiyorken "TRIGGERED" görünüyorsa kabloyu, anahtarı ve endstop mantık ayarını kontrol et. Anahtara elle basıp tekrar M119 göndererek "open → TRIGGERED" değişimini doğrula. Filament sensöründe anlam sensör tipine bağlıdır.</div>':raw.trim()?'<div class="note">Endstop satırı bulunamadı.</div>':'';
+}
+$('esRaw').addEventListener('input',esRender);
+
+/* ===== Web Serial ===== */
+const serialOK='serial'in navigator&&!/Android/i.test(navigator.userAgent);
+let port=null,reader=null,writer=null,readDone=null,closing=false,busy=false,pend=null,queue=[],rxBuf='',pollT=0,watchT=0,temps={};
+const linked=()=>!!writer;
+
+function log(kind,text,isPoll){
+  const t=$('term'),d=document.createElement('div');
+  d.className=kind+(isPoll?' poll':'');
+  d.textContent=`[${new Date().toLocaleTimeString('tr-TR')}] ${kind==='tx'?'TX > ':kind==='sys'?'-- ':'RX < '}${text}`;
+  if(isPoll&&$('hideT').checked)d.hidden=true;
+  t.appendChild(d);
+  while(t.childElementCount>3000)t.firstChild.remove();
+  if(autoScroll)t.scrollTop=t.scrollHeight;
+}
+let autoScroll=true;
+
+function onTemps(line){
+  let hit=false;
+  for(const k of ['T','B']){
+    const m=line.match(new RegExp('(?:^|\\s)'+k+':\\s*(-?\\d+(?:\\.\\d+)?)(?:\\s*/\\s*(-?\\d+(?:\\.\\d+)?))?'));
+    if(m){temps[k]={now:+m[1],set:m[2]===undefined?temps[k]?.set:+m[2]};hit=true}
+  }
+  if(hit){const f=k=>temps[k]?`${temps[k].now.toFixed(1)}°${temps[k].set===undefined?'':' / '+temps[k].set.toFixed(0)+'°'}`:'—';$('temps').textContent=`Nozul ${f('T')}  ·  Tabla ${f('B')}`}
+}
+
+function armWatch(){
+  clearTimeout(watchT);
+  if(pend)watchT=setTimeout(()=>{
+    log('err',`"${pend.cmd}" için 15 sn yanıt yok. Bekleyen komutlar iptal edildi (baud hızını kontrol et).`);
+    if(!pend.poll)toast('Yazıcıdan yanıt yok');
+    pend=null;queue=[];
+  },15000);
+}
+function write(cmd){return writer.write(new TextEncoder().encode(cmd+'\n'))}
+function pump(){
+  if(!writer||busy||pend||!queue.length)return;
+  pend=queue.shift();log('tx',pend.cmd,pend.poll);armWatch();
+  write(pend.cmd).catch(e=>{log('err','Gönderilemedi: '+e.message);disconnect()});
+}
+const clean=text=>String(text).split('\n').map(x=>x.split(';')[0].trim()).filter(Boolean);
+function enqueue(cmds,opt={}){
+  const items=cmds.map(c=>({cmd:c,poll:!!opt.poll}));
+  if(opt.done){items[items.length-1].done=opt.done;const lines=[];items.forEach(i=>i.lines=lines)}
+  queue.push(...items);pump();
+}
+function sendUser(text,done){
+  const cmds=clean(text);if(!cmds.length||!linked())return false;
+  if(busy){toast('Bağlantı hazırlanıyor, tekrar dene');return false}
+  if(cmds.some(c=>/^M112\b/i.test(c))){emergency();return true}
+  const working=(pend&&!pend.poll)||queue.some(i=>!i.poll);
+  // hareket komutları birikmesin
+  if(working&&cmds.some(c=>/^G(0|1|28)\b/i.test(c))){toast('Yazıcı meşgul, komut gönderilmedi');return false}
+  if(cmds.some(c=>/^M502\b/i.test(c))&&!confirm('M502 fabrika ayarlarını yükler. Gönderilsin mi?'))return false;
+  if(cmds.some(c=>/^M303\b/i.test(c))&&!confirm('PID ayarı ısıtmayı başlatır ve dakikalar sürer. Yazıcının başında mısın?'))return false;
+  enqueue(cmds,{done});
+  toast(working?'Kuyruğa eklendi':'Yazıcıya gönderildi');return true;
+}
+
+function onLine(line){
+  line=line.replace(/\r$/,'');if(!line.trim())return;
+  const isOk=/^ok\b/.test(line),poll=!!pend?.poll&&/^\s*(ok\s+)?T:/.test(line);
+  const bad=/^(Error|!!|Resend)|Unknown command|kill\(\)|Halted|cold extrusion|Runaway|MINTEMP|MAXTEMP|Heating failed/i.test(line);
+  log(bad?'err':isOk?'ok':'rx',line,poll);
+  onTemps(line);armWatch();
+  if(/^start\b/.test(line)){queue=[];pend=null;clearTimeout(watchT);log('sys','Yazıcı yeniden başladı; bekleyen komutlar silindi.');return}
+  if(/^!!|kill\(\)|Printer halted/i.test(line)){queue=[];pend=null;clearTimeout(watchT);clearInterval(pollT);log('err','Yazıcı durdu. Gücünü kapatıp aç, sonra yeniden bağlan.');return}
+  if(!pend)return;
+  if(pend.lines&&!isOk)pend.lines.push(line);
+  if(isOk){const p=pend;pend=null;clearTimeout(watchT);if(p.done)p.done(p.lines);pump()}
+}
+function feed(chunk){rxBuf+=chunk;const parts=rxBuf.split('\n');rxBuf=parts.pop();parts.forEach(onLine)}
+
+async function readLoop(p){
+  while(!closing&&p.readable){
+    const dec=new TextDecoderStream(),piped=p.readable.pipeTo(dec.writable).catch(()=>{});
+    reader=dec.readable.getReader();
+    try{for(;;){const{value,done}=await reader.read();if(done)break;feed(value)}}
+    catch(e){log('err','Okuma hatası: '+e.message)}
+    finally{reader.releaseLock()}
+    await piped;reader=null;
+  }
+  if(!closing&&port===p){log('err','Bağlantı koptu.');toast('Bağlantı koptu');disconnect()}
+}
+function setUI(on){
+  $('cBtn').textContent=on?'Bağlantıyı Kes':'Yazıcıya Bağlan (USB)';
+  $('cState').textContent=on?'Bağlı':'Bağlı Değil';$('cState').className='badge '+(on?'b-oku':'b-gecici');
+  $('estop').disabled=!on;$('temps').hidden=!on;$('baud').disabled=on||!serialOK;
+  temps={};$('temps').textContent='Nozul —  ·  Tabla —';
+  relabel();
+}
+function relabel(){
+  const on=linked();
+  document.querySelectorAll('[data-send] button[data-copy]').forEach(b=>{
+    const t=b.textContent,n=t==='Kopyala'||t==='Gönder'?(on?'Gönder':'Kopyala'):t.startsWith('İkisini')?(on?'İkisini gönder':'İkisini kopyala'):t;
+    if(n!==t)b.textContent=n;
+  });
+}
+new MutationObserver(relabel).observe($('t0'),{childList:true,subtree:true});
+
+async function connect(){
+  let p;
+  $('cBtn').disabled=true;
+  try{
+    p=await navigator.serial.requestPort();
+    await p.open({baudRate:+$('baud').value});
+    port=p;closing=false;rxBuf='';pend=null;queue=[];busy=true;
+    writer=p.writable.getWriter();
+    readDone=readLoop(p);
+    setUI(true);log('sys',`Port açıldı (${$('baud').value}). Yazıcının hazır olması bekleniyor…`);
+    // bazı kartlar port açılınca resetlenir
+    setTimeout(()=>{if(port!==p)return;busy=false;enqueue(['M105'],{poll:true});
+      pollT=setInterval(()=>{if(!pend&&!queue.length)enqueue(['M105'],{poll:true})},3000)},2500);
+  }catch(e){
+    if(e.name!=='NotFoundError'){
+      const msg=e.name==='NetworkError'||e.name==='InvalidStateError'?"Port kullanımda olabilir. Pronterface / Orca'yı kapatıp tekrar deneyin.":'Bağlanılamadı: '+e.message;
+      log('err',msg);alert(msg);
+    }
+  }finally{$('cBtn').disabled=false}
+}
+async function disconnect(){
+  const p=port;if(!p)return;
+  port=null;closing=true;busy=false;pend=null;queue=[];clearInterval(pollT);clearTimeout(watchT);
+  const w=writer;writer=null;setUI(false);
+  try{await reader?.cancel()}catch(e){}
+  try{w.releaseLock()}catch(e){}
+  try{await readDone}catch(e){}
+  try{await p.close()}catch(e){}
+  log('sys','Bağlantı kapatıldı.');
+}
+function emergency(){
+  if(!linked())return;
+  queue=[];pend=null;clearTimeout(watchT);clearInterval(pollT);
+  log('tx','M112');write('M112').catch(e=>log('err',e.message));
+  log('err','M112 gönderildi. Yazıcı durmadıysa HEMEN gücü kes. Devam için yazıcıyı kapatıp aç ve yeniden bağlan.');
+  toast('M112 gönderildi');
+}
+$('cBtn').onclick=()=>port?disconnect():connect();
+$('estop').onclick=emergency;
+$('baud').onchange=()=>{S.baud=$('baud').value;save()};
+if(serialOK)navigator.serial.addEventListener('disconnect',e=>{if(e.target===port||e.port===port){log('err','USB kablosu çıkarıldı.');disconnect()}});
+else{$('cBtn').disabled=$('baud').disabled=true;$('noSerial').hidden=false}
+
+/* ===== Konsol ===== */
+const hist=[];let hi=0;
+function manual(){
+  const v=$('gIn').value.trim();if(!v)return;
+  if(linked()){if(!sendUser(v))return}else copy(v);
+  if(hist[hist.length-1]!==v)hist.push(v);hi=hist.length;$('gIn').value='';
+}
+$('gBtn').onclick=manual;
+$('gIn').onkeydown=e=>{
+  if(e.key==='Enter')manual();
+  else if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();hi=Math.max(0,Math.min(hist.length,hi+(e.key==='ArrowUp'?-1:1)));$('gIn').value=hist[hi]||''}
+};
+$('tClear').onclick=()=>$('term').textContent='';
+$('tScroll').onclick=()=>{autoScroll=!autoScroll;$('tScroll').textContent='Oto-kaydırma: '+(autoScroll?'Açık':'Kapalı')};
+$('tCopy').onclick=()=>copy([...$('term').children].filter(d=>!d.hidden).map(d=>d.textContent).join('\n'));
+$('hideT').onchange=()=>document.querySelectorAll('#term .poll').forEach(d=>d.hidden=$('hideT').checked);
+$('q503').onclick=()=>{
+  if(!linked())return copy('M503\nM211');
+  sendUser('M503\nM211',lines=>{
+    const raw=lines.join('\n'),p=parse(raw);
+    if(!Object.keys(p).length)return toast('M503 yanıtı tanınmadı');
+    $('mRaw').value=raw;$('mDate').value=today();$('mTag').value='Canlı M503';
+    applyCurrent(p);save();eCalc();zRender();liveAnalyze();show(2);toast('M503 aktarıldı');
+  });
+};
+$('q119').onclick=()=>{
+  if(!linked())return copy('M119');
+  sendUser('M119',lines=>{$('esRaw').value=lines.join('\n');esRender();show(2);$('esRaw').scrollIntoView({block:'center'});toast('M119 aktarıldı')});
+};
+const quick=t=>{if(!linked())return copy(t);
+  if(busy)return toast('Bağlantı hazırlanıyor, tekrar dene');const wait=!!pend;queue.unshift(...clean(t).map(c=>({cmd:c})));pump();toast(wait?'Kuyruğa eklendi':'Yazıcıya gönderildi')};
+$('qHeat').onclick=()=>quick('M104 S0\nM140 S0');
+$('qMot').onclick=()=>quick('M84');
+
 function init(){
   $('eMode').value=S.e.mode;$('eCur').value=S.e.cur;$('eSent').value=S.e.sent;$('eMeas').value=S.e.meas;
   $('zCur').value=S.z.cur;$('pHeat').value=S.pid.heat;$('pTemp').value=S.pid.temp;$('pCyc').value=S.pid.cyc;
   $('mDate').value=$('nDate').value=today();sym=null;
-  fillTpl();eCalc();zRender();pCalc();gRender();mRender(true);kRender();nRender();
+  $('baud').value=S.baud;$('limX').value=S.lim.x;$('limY').value=S.lim.y;$('limZ').value=S.lim.z;
+  fillTpl();eCalc();zRender();pCalc();gRender();mRender(true);kRender();nRender();jRender();liveAnalyze();esRender();
 }
 init();
 let t0=0;try{t0=+sessionStorage.getItem('tab')||0}catch(e){}
